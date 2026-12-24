@@ -2,6 +2,8 @@
 
 BandHop shows the 2.4 GHz, 5 GHz and 6 GHz access points behind a Wi-Fi name and lets you switch between them, even when the router gives every band the same name.
 
+![BandHop showing the 2.4, 5 and 6 GHz bands of one network](screenshot.png)
+
 **Quick start:** double-click **Run BandHop.cmd**. The first run builds the app, which needs Windows and the [.NET 11 SDK](https://dotnet.microsoft.com/download).
 
 The current build uses WPF on .NET 11. Run `Run BandHop.cmd /build-only` to restore and publish the x64 app to `Wpf/dist`. The published app uses the installed .NET 11 Desktop Runtime.
@@ -26,9 +28,9 @@ For compilation without opening the app, run `"Run BandHop.cmd" /build-only`.
 
 1. If you haven't used this Wi-Fi network before, connect to it once with the built-in Windows Wi-Fi menu so Windows saves its profile/password.
 2. Launch BandHop. It scans once on opening. Choose a network from the **Network** menu.
-3. BandHop shows the individual **2.4 GHz** and **5 GHz** access points even when they share the same network name, with live RSSI/signal/channel information.
-4. Click **Switch band**. The app requests the strongest discovered BSSID on that band through the official Windows Native Wi-Fi API, then verifies whether the connection matches. It also supports 6 GHz when detected.
-5. Press **Refresh** to rescan, or review your current connection in the header.
+3. BandHop shows the individual **2.4 GHz** and **5 GHz** access points even when they share the same network name, with their signal strength. Hover over a band to see its channel, dBm and access point address.
+4. Click **Switch** next to the band you want. The app requests the strongest discovered BSSID on that band through the official Windows Native Wi-Fi API, then verifies whether the connection matches. It also supports 6 GHz when detected.
+5. Press **Refresh** to rescan, or find your current band highlighted in green.
 
 ## Keep the band you select
 

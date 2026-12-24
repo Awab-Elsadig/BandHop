@@ -146,6 +146,18 @@ namespace BandHop
         private static extern uint WlanDisconnect(IntPtr handle, ref Guid interfaceGuid, IntPtr reserved);
         [DllImport("wlanapi.dll")]
         private static extern void WlanFreeMemory(IntPtr ptr);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NotificationData
+        {
+            public uint Source;
+            public uint Code;
+            public Guid InterfaceGuid;
+            public uint DataSize;
+            public IntPtr Data;
+        }
+        private delegate void NotificationCallback(ref NotificationData data, IntPtr context);
+        [DllImport("wlanapi.dll")]
+        private static extern uint WlanRegisterNotification(IntPtr handle, uint source, [MarshalAs(UnmanagedType.Bool)] bool ignoreDuplicate, NotificationCallback callback, IntPtr context, IntPtr reserved, IntPtr previousSource);
 
         private IntPtr handle;
         private static void Check(uint error, string action)
@@ -196,12 +208,7 @@ namespace BandHop
         internal ScanResult Read(Guid adapter, string adapterName, bool scan)
         {
             var result = new ScanResult { InterfaceId = adapter, InterfaceName = adapterName };
-            if (scan)
-            {
-                uint err = WlanScan(handle, ref adapter, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-                // Some adapters deny scan, but may still have a usable cached BSS list.
-                if (err == 0) Thread.Sleep(1800);
-            }
+            if (scan) Scan(adapter);
             result.Connected = Current(adapter);
             result.Profiles = GetProfiles(adapter);
             IntPtr list;
@@ -235,6 +242,43 @@ namespace BandHop
             result.Points = result.Points.GroupBy(x => x.Bssid + "|" + x.Ssid, StringComparer.OrdinalIgnoreCase)
                 .Select(x => x.OrderByDescending(y => y.Signal).First()).ToList();
             return result;
+        }
+        // Waits for Windows to report that the scan finished instead of guessing how long it takes.
+        // Some adapters deny a scan but still have a usable cached access point list.
+        private void Scan(Guid adapter)
+        {
+            const uint sourceNone = 0, sourceAcm = 8, scanComplete = 7, scanFail = 8;
+            using (var finished = new ManualResetEventSlim())
+            {
+                NotificationCallback callback = (ref NotificationData data, IntPtr context) =>
+                {
+                    if (data.Source == sourceAcm && data.InterfaceGuid == adapter &&
+                        (data.Code == scanComplete || data.Code == scanFail)) finished.Set();
+                };
+                bool listening = WlanRegisterNotification(handle, sourceAcm, false, callback, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0;
+                try
+                {
+                    if (WlanScan(handle, ref adapter, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) return;
+                    if (listening) finished.Wait(4000); // Windows requires drivers to finish within 4 seconds.
+                    else Thread.Sleep(1800);
+                }
+                finally
+                {
+                    // Unregistering also waits for a callback that is still running.
+                    if (listening) WlanRegisterNotification(handle, sourceNone, false, null, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                    GC.KeepAlive(callback);
+                }
+            }
+        }
+        internal bool WaitForAccessPoint(Guid adapter, string bssid, int timeoutMs)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                if (String.Equals(Current(adapter)?.Bssid, bssid, StringComparison.OrdinalIgnoreCase)) return true;
+                if (clock.ElapsedMilliseconds >= timeoutMs) return false;
+                Thread.Sleep(200);
+            }
         }
         internal Dictionary<string, string> GetProfiles(Guid adapter)
         {
@@ -343,6 +387,13 @@ namespace BandHop
         internal bool Active { get { return ssid != null; } }
         internal string Status { get; private set; }
 
+        // True while the connection is still on the access point and band we already know about.
+        internal bool IsKept(ScanResult last, ConnectionState now)
+        {
+            if (!Active || now == null || last.Connected == null || last.InterfaceId != adapter) return false;
+            return now.Ssid == ssid && last.Points.Any(x => x.Ssid == ssid && x.Band == band &&
+                String.Equals(x.Bssid, now.Bssid, StringComparison.OrdinalIgnoreCase));
+        }
         internal void Arm(AccessPoint point)
         {
             adapter = point.InterfaceId; ssid = point.Ssid; band = point.Band;
